@@ -1,6 +1,9 @@
 # Hop, l'autostop instantané
 
-Auteur : Benoît Hargot. Version de test 1.0.0.
+Auteur : Benoît Hargot. Appli web 1.1.0, appli Android 2.0.
+
+En ligne : https://wow-bow.github.io/hop/ (dépôt GitHub `WOW-BOW/hop`, publié avec GitHub Pages depuis la branche `main`).
+Pour mettre à jour : remplacer les fichiers dans le dépôt, le site se republie tout seul en une minute.
 
 ## Ce que fait l'appli
 
@@ -17,9 +20,31 @@ L'appli doit être servie en https (GitHub Pages, Netlify ou autre hébergement 
 - Android : ouvrir le lien dans Chrome, menu, « Installer l'application ».
 - iPhone : ouvrir le lien dans Safari, bouton Partager, « Sur l'écran d'accueil ».
 
+## Appli Android : Hop se propose tout seul quand Maps ou Waze démarre
+
+Téléchargement : https://github.com/WOW-BOW/hop/releases/latest/download/hop.apk
+
+L'appli Android affiche la même appli que le site, avec en plus :
+
+- un pop-up « Tu prends la route ? » avec « Je conduis » et « Je suis passager » dès que Google Maps ou Waze lance une navigation ;
+- la destination lue sur l'écran d'itinéraire de Google Maps, pour pré-remplir le trajet (expérimental) ;
+- Hop qui reste actif et garde le GPS quand Maps ou Waze est à l'écran, et une notification quand un autostoppeur demande une place.
+
+Réglages à faire une fois, dans Hop, Profil, « Détection de Google Maps et Waze » :
+
+1. « Accès aux notifications » : activer Hop. C'est ce qui permet de voir qu'une navigation démarre.
+2. « Lecture de l'écran » : activer Hop. C'est ce qui permet de lire la destination. Hop ne regarde que Google Maps et Waze.
+3. Si Android affiche « Paramètre restreint » : « Infos de l'appli », trois points en haut à droite, « Autoriser les paramètres restreints », puis recommencer.
+
+Le journal en bas du profil montre ce que Hop a vu (navigation détectée, destination lue). Il sert à ajuster les règles de lecture.
+
+Fabrication : le fichier `android-src.zip` contient le projet Android (Kotlin). À chaque envoi de ce fichier dans le dépôt, GitHub compile l'APK, le teste sur un émulateur avec une imitation de Google Maps, et le publie (recette : `.github/workflows/android.yml`). L'APK est signé avec une clé de test publique, à remplacer par une clé privée avant toute diffusion sur un store.
+
+Sur iPhone, rien de tout cela n'est possible : iOS interdit à une appli de voir les autres applis. L'iPhone garde la version web.
+
 ## Tester à deux
 
-1. Dans l'appli, « Inviter un ami à tester » envoie un lien qui contient le code de groupe. Les personnes qui ont le même code se voient.
+1. Par défaut tout le monde est dans le groupe commun `HOPTEST` et se voit. Pour un test privé, chacun saisit le même code dans Profil, « Code de groupe ».
 2. L'un choisit « Je conduis », l'autre « Je cherche un trajet ».
 3. Pour un test assis à une table, le conducteur choisit « Simulée ×10 » ou « ×30 » : sa voiture avance toute seule sur l'itinéraire. Pour un test sur la route, « GPS réel ».
 4. Seul sur un PC : ouvrir deux onglets, le second avec `?profil=2` à la fin de l'adresse, pour jouer les deux rôles.
@@ -39,4 +64,5 @@ L'appli doit être servie en https (GitHub Pages, Netlify ou autre hébergement 
 - Pas de comptes, pas de vérification d'identité, pas de paiement. Les notes sont stockées sur chaque téléphone.
 - Un seul passager à la fois par voiture.
 - L'appli doit rester à l'écran : si le téléphone la met en veille, l'alerte de demande n'arrive pas. Une appli native réglera ce point.
-- Hop ne peut pas lire tout seul l'itinéraire en cours dans Google Maps ou Waze : aucune appli tierce n'y a accès. Le passage se fait par le bouton Partager.
+- La détection de Maps et Waze n'existe que dans l'appli Android. Elle a été testée sur émulateur avec une imitation de Google Maps, pas encore avec le vrai Google Maps ni le vrai Waze.
+- Lire l'écran d'une autre appli est généralement refusé par Google sur le Play Store pour cet usage : acceptable pour les tests, à repenser avant une publication.
