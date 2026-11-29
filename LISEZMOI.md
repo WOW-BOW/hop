@@ -1,6 +1,6 @@
 # Hop, l'autostop instantané
 
-Auteur : Benoît Hargot. Appli web 1.1.0, appli Android 2.0.
+Auteur : Benoît Hargot. Appli web 1.2.1, appli Android 2.0.5.
 
 En ligne : https://wow-bow.github.io/hop/ (dépôt GitHub `WOW-BOW/hop`, publié avec GitHub Pages depuis la branche `main`).
 Pour mettre à jour : remplacer les fichiers dans le dépôt, le site se republie tout seul en une minute.
@@ -26,21 +26,27 @@ Téléchargement : https://github.com/WOW-BOW/hop/releases/latest/download/hop.a
 
 L'appli Android affiche la même appli que le site, avec en plus :
 
-- un pop-up « Tu prends la route ? » avec « Je conduis » et « Je suis passager » dès que Google Maps ou Waze lance une navigation ;
-- la destination lue sur l'écran d'itinéraire de Google Maps, pour pré-remplir le trajet (expérimental) ;
+- quand on touche « Démarrer » dans Google Maps, Hop s'ouvre tout seul sur la question « Je conduis » ou « Je suis passager », avec la destination lue à l'écran et le départ pris sur le GPS ; un seul geste publie le trajet, puis Hop rend l'écran à Maps ;
+- un pop-up de secours (notification) avec les mêmes choix, utile aussi pour Waze ;
 - Hop qui reste actif et garde le GPS quand Maps ou Waze est à l'écran, et une notification quand un autostoppeur demande une place.
 
 Réglages à faire une fois, dans Hop, Profil, « Détection de Google Maps et Waze » :
 
-1. « Accès aux notifications » : activer Hop. C'est ce qui permet de voir qu'une navigation démarre.
-2. « Lecture de l'écran » : activer Hop. C'est ce qui permet de lire la destination. Hop ne regarde que Google Maps et Waze.
-3. Si Android affiche « Paramètre restreint » : « Infos de l'appli », trois points en haut à droite, « Autoriser les paramètres restreints », puis recommencer.
+1. Débloquer Hop dans Android : « Ouvrir les infos de l'appli Hop », trois points en haut à droite, « Autoriser les paramètres restreints ». Sans cela, Android grise les deux réglages suivants pour toute appli installée hors Play Store.
+2. Lecture de l'écran de Maps (indispensable) : dans « Applications téléchargées », toucher « Hop », activer, « Autoriser ». Hop ne regarde que Google Maps et Waze.
+3. Accès aux notifications (conseillé, utile pour Waze) : activer Hop.
 
 Le journal en bas du profil montre ce que Hop a vu (navigation détectée, destination lue). Il sert à ajuster les règles de lecture.
 
 Fabrication : le fichier `android-src.zip` contient le projet Android (Kotlin). À chaque envoi de ce fichier dans le dépôt, GitHub compile l'APK, le teste sur un émulateur avec une imitation de Google Maps, et le publie (recette : `.github/workflows/android.yml`). L'APK est signé avec une clé de test publique, à remplacer par une clé privée avant toute diffusion sur un store.
 
-Sur iPhone, rien de tout cela n'est possible : iOS interdit à une appli de voir les autres applis. L'iPhone garde la version web.
+Sur iPhone, une appli ne peut pas voir les autres applis : la détection automatique n'existe pas. On s'en approche avec une automatisation de l'app Raccourcis :
+
+1. Raccourcis, onglet « Automatisation », « + ».
+2. « App », choisir Google Maps et Waze, « Est ouverte », puis « Exécuter après confirmation » (ou « Exécuter immédiatement »).
+3. « Nouvelle automatisation vide », ajouter l'action « Ouvrir des URL » avec `https://wow-bow.github.io/hop/?nav=1`.
+
+Hop s'ouvre alors dans Safari sur la même question « Je conduis » ou « Je suis passager », avec le départ pris sur le GPS. La destination reste à taper : iOS ne permet pas de la lire dans Maps.
 
 ## Tester à deux
 

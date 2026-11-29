@@ -14,7 +14,7 @@ const CFG = Object.assign({
   alertMs: 30000,  // temps de réponse du conducteur à une demande
   holdMs: 5000     // arrêt simulé à la prise en charge et à la dépose
 }, window.HOP_CFG || {});
-const VERSION = '1.2.0';
+const VERSION = '1.2.1';
 const NATIVE = window.HopNative || null;   // présent dans l'appli Android : notifications, GPS et détection de Maps/Waze
 
 const NS = 'hop' + ((new URLSearchParams(location.search).get('profil') || '').replace(/[^a-z0-9]/gi, '').slice(0, 8)) + '.';
@@ -759,7 +759,7 @@ function render() {
     if (NATIVE && !nativeStatus().reader) h = `<div class="statusline yel" style="margin-bottom:12px"><div><b>Dernier réglage : la détection de Maps</b>Sans lui, Hop ne peut pas s'ouvrir tout seul quand tu touches « Démarrer » dans Google Maps.<br><button class="btn" data-act="profile" style="margin-top:8px">Régler maintenant</button></div></div>` + h;
   } else if (v === 'd-drive') {
     const t = S.d.trip, r = t.ride; let st;
-    if (!r) st = t.open ? `<div class="statusline"><i class="pulse"></i><div><b>${t.seats} ${t.seats > 1 ? 'sièges ouverts' : 'siège ouvert'}</b>Les autostoppeurs sur ta route te voient passer. Garde Hop à l'écran : l'alerte arrive ici.</div></div>`
+    if (!r) st = t.open ? `<div class="statusline"><i class="pulse"></i><div><b>${t.seats} ${t.seats > 1 ? 'sièges ouverts' : 'siège ouvert'}</b>Les autostoppeurs sur ta route te voient passer. ${NATIVE ? 'Tu peux retourner dans Maps ou Waze : Hop te prévient par une notification.' : 'Garde Hop à l\'écran : l\'alerte arrive ici.'}</div></div>`
       : `<div class="statusline grey"><div><b>Sièges fermés</b>Personne ne te voit. Tu roules comme d'habitude.</div></div>`;
     else if (r.st === 'toPickup') st = `<div class="statusline yel"><div><b>${esc(r.pax.name)} dans <span data-live="d-pick"></span></b>${esc(r.O.label)}<br>Code à vérifier : <b style="display:inline;font-size:16px">${r.code}</b></div></div>${paxCard(r.pax)}
       <div class="actions"><button class="btn" data-act="dOnboard">${esc(r.pax.name)} est à bord</button><button class="btn warn" data-act="dCancelRide" style="flex:0 0 auto">Annuler</button></div>`;
