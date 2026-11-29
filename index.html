@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="author" content="Benoît Hargot">
+<meta name="description" content="Hop, l'autostop instantané : tu roules, quelqu'un lève le pouce sur ta route, vous vous trouvez en quelques secondes.">
+<meta name="theme-color" content="#0A7A4C">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Hop">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Hop, l'autostop instantané</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Permanent+Marker&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="map" aria-label="Carte"></div>
+
+<header id="top">
+  <div class="plate" aria-hidden="true">Hop</div>
+  <div id="net" class="net" role="status"><i></i><span data-live="net">Connexion…</span></div>
+  <button class="iconbtn" data-act="recenter" aria-label="Recentrer la carte" title="Recentrer la carte">
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+  </button>
+  <button class="iconbtn" data-act="profile" aria-label="Mon profil" title="Mon profil">
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.2-4 4.3-6 8-6s6.800 2 8 6"/></svg>
+  </button>
+</header>
+
+<main id="sheet">
+  <button id="grip" data-act="grip" aria-label="Réduire ou agrandir le panneau"><i></i></button>
+  <div id="body"></div>
+</main>
+
+<div id="scrim" hidden></div>
+<section id="alert" hidden role="alertdialog" aria-label="Demande d'un autostoppeur"></section>
+<section id="modal" hidden role="dialog" aria-label="Mon profil"></section>
+<div id="toast" hidden role="status"></div>
+
+<noscript>Hop a besoin de JavaScript pour fonctionner.</noscript>
+<script src="vendor/leaflet.js"></script>
+<script src="vendor/mqtt.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
