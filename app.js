@@ -14,7 +14,8 @@ const CFG = Object.assign({
   alertMs: 30000,  // temps de réponse du conducteur à une demande
   holdMs: 5000     // arrêt simulé à la prise en charge et à la dépose
 }, window.HOP_CFG || {});
-const VERSION = '1.0.2';
+const VERSION = '1.1.0';
+const NATIVE = window.HopNative || null;   // présent dans l'appli Android : notifications, GPS et détection de Maps/Waze
 
 const NS = 'hop' + ((new URLSearchParams(location.search).get('profil') || '').replace(/[^a-z0-9]/gi, '').slice(0, 8)) + '.';
 const $ = s => document.querySelector(s);
@@ -234,6 +235,22 @@ async function handleShared(text) {
   saveS(); render(); updatePreview();
 }
 
+/* Arrivée depuis le pop-up affiché quand Google Maps ou Waze démarre un itinéraire */
+let pendingNav = null;
+async function fromNav(role, text, nav) {
+  if (!me.name) { pendingNav = [role, text, nav]; return; }
+  const t = S.d.trip;
+  if ((t && (!t.fin || t.toRate.length)) || S.p.st !== 'plan') { toast('Tu as déjà un trajet en cours dans Hop.'); return; }
+  S.d.trip = null; S.tab = role === 'ride' ? 'ride' : 'drive';
+  const side = S.tab === 'ride' ? S.p : S.d;
+  if (nav) { S.d.mode = 'gps'; side.to = null; }
+  saveS(); render();
+  if (nav) { const p = await gpsOnce(); if (p) { side.from = { lat: p[0], lng: p[1], label: await reverse(p[0], p[1]) }; saveS(); render(); } }
+  if (text) await handleShared(text);
+  else { toast('Indique ta destination : je n\'ai pas pu la lire dans Maps.'); updatePreview(); const i = document.getElementById(S.tab === 'ride' ? 'in_p.to' : 'in_d.to'); if (i) i.focus(); }
+}
+window.hopFromNative = (role, text, nav) => { fromNav(role || 'drive', text || '', !!nav); };
+
 /* =====================================================================
    5. Temps réel : relais MQTT, messages chiffrés avec le code de groupe
    ===================================================================== */
@@ -325,6 +342,18 @@ function gpsStart() {
     dOnGps(); drawMap();
   }, e => { gps.err = e.message || 'refusé'; log('GPS : ' + gps.err); }, { enableHighAccuracy: true, maximumAge: 3000, timeout: 20000 });
 }
+window.hopNativePos = (lat, lng, acc) => {     // position envoyée par l'appli Android, même en arrière-plan
+  const first = !gps.pos; gps.pos = [lat, lng]; gps.acc = acc; gps.err = '';
+  if (first && M.map && view() === 'plan' && !preview) M.map.setView(gps.pos, 13);
+  dOnGps();
+};
+let nativeTripOn = null;
+function nativeSync() {
+  if (!NATIVE) return;
+  const on = !!(S.d.trip && !S.d.trip.fin) || ['results', 'wait', 'matched', 'onboard'].includes(S.p.st);
+  if (on !== nativeTripOn) { nativeTripOn = on; try { NATIVE.trip(on); } catch (e) { /* rien */ } }
+}
+function nativeStatus() { try { return JSON.parse(NATIVE.status()); } catch (e) { return {}; } }
 async function gpsOnce() {
   gpsStart(); for (let i = 0; i < 24 && !gps.pos && !gps.err; i++) await sleep(500);
   return gps.pos;
@@ -348,6 +377,7 @@ function chime(ok) {
 }
 const buzz = pat => { try { if (navigator.vibrate) navigator.vibrate(pat); } catch (e) { /* rien */ } };
 async function notify(title, body) {
+  if (NATIVE) { try { NATIVE.notify(title, body); } catch (e) { /* rien */ } return; }
   try {
     if (!('Notification' in window) || Notification.permission !== 'granted' || document.visibilityState === 'visible') return;
     const reg = await navigator.serviceWorker.getRegistration(); if (reg) reg.showNotification(title, { body, tag: 'hop', icon: 'icons/icon-192.png', vibrate: [300, 150, 300], requireInteraction: true });
@@ -694,6 +724,7 @@ function render() {
       <div class="row col"><span>Ma participation</span>${seg('pFree', [[1, 'Gratuit uniquement'], [0, 'Jusqu\'à 0,10 €/km']], S.p.freeOnly ? 1 : 0)}</div>
       <button class="btn big" data-act="pSearch" ${S.p.from && S.p.to ? '' : 'disabled'} style="margin-top:6px">Lever le pouce</button>`;
     h += `<button class="btn light big" data-act="invite" style="margin-top:10px">Inviter un ami à tester</button>`;
+    if (NATIVE && !nativeStatus().listener) h = `<div class="statusline yel" style="margin-bottom:12px"><div><b>Active la détection de Maps et Waze</b>Hop te proposera tout seul de publier ton trajet dès que tu lances un itinéraire.<br><button class="btn" data-act="profile" style="margin-top:8px">Régler maintenant</button></div></div>` + h;
   } else if (v === 'd-drive') {
     const t = S.d.trip, r = t.ride; let st;
     if (!r) st = t.open ? `<div class="statusline"><i class="pulse"></i><div><b>${t.seats} ${t.seats > 1 ? 'sièges ouverts' : 'siège ouvert'}</b>Les autostoppeurs sur ta route te voient passer. Garde Hop à l'écran : l'alerte arrive ici.</div></div>`
@@ -749,7 +780,7 @@ function render() {
   if (v === 'plan' && S.tab === 'drive') paintSummary();
   if (v === 'p-results') paintOffers();
   if (v === 'd-rate') syncStars('d'); if (v === 'p-rate') syncStars('p');
-  tickUI(); drawMap();
+  tickUI(); drawMap(); nativeSync();
 }
 function syncStars(form) { document.querySelectorAll(`#body .stars button[data-form="${form}"]`).forEach(b => b.classList.toggle('on', +b.dataset.v <= (forms[form][b.dataset.crit] || 0))); }
 function offerHTML(x) {
@@ -806,7 +837,7 @@ function pickPlace(f, pl) { places.set(f, pl); saveS(); render(); if (f.startsWi
    ===================================================================== */
 function readForm(form) { const f = forms[form]; if (!f.note) { const e = $('#rErr'); if (e) e.textContent = 'Choisis au moins la note globale.'; return null; } return Object.assign({}, f); }
 const A = {
-  welcome() { const n = $('#fName').value.trim(); if (n.length < 2) { $('#wErr').textContent = 'Indique ton prénom pour que les autres te reconnaissent.'; return; } me.name = n; saveMe(); gpsStart(); render(); },
+  welcome() { const n = $('#fName').value.trim(); if (n.length < 2) { $('#wErr').textContent = 'Indique ton prénom pour que les autres te reconnaissent.'; return; } me.name = n; saveMe(); gpsStart(); render(); if (pendingNav) { const a = pendingNav; pendingNav = null; fromNav(a[0], a[1], a[2]); } },
   tab(v) { S.tab = v; saveS(); render(); if (v === 'drive') updatePreview(); fitMap(); },
   grip() { $('#sheet').classList.toggle('low'); },
   recenter() { fitMap(); },
@@ -838,16 +869,25 @@ const A = {
       <div class="facts"><div><b>${d.n ? '★ ' + fmtNote(d.avg) : 'Nouveau'}</b><span>${d.n} avis comme conducteur</span></div><div><b>${p.n ? '★ ' + fmtNote(p.avg) : 'Nouveau'}</b><span>${p.n} avis comme passager</span></div></div>
       <label class="field"><span>Code de groupe (les personnes avec le même code se voient)</span><input id="fGroup" type="text" maxlength="12" autocapitalize="characters" value="${esc(group)}"></label>
       <div class="actions"><button class="btn light" data-act="groupSave">Changer de groupe</button><button class="btn" data-act="invite">Inviter un ami</button></div>
-      <p class="note">Installer Hop : sur Android, menu de Chrome puis « Installer l'application ». Sur iPhone, bouton Partager de Safari puis « Sur l'écran d'accueil ».</p>
+      ${NATIVE ? (() => { const st = nativeStatus(), ok = v => v ? '<span class="badge">Activé</span>' : '<span class="badge grey">Désactivé</span>'; return `<div class="box"><p style="font-weight:800;margin-bottom:8px">Détection de Google Maps et Waze</p>
+        <div class="row"><span>Me proposer Hop quand je lance un itinéraire</span>${ok(st.listener)}</div>
+        <div class="row"><span>Lire la destination à l'écran de Google Maps (expérimental)</span>${ok(st.reader)}</div>
+        <div class="actions"><button class="btn${st.listener ? ' light' : ''}" data-act="nativeOpen" data-v="listener">Accès aux notifications</button><button class="btn${st.reader ? ' light' : ''}" data-act="nativeOpen" data-v="reader">Lecture de l'écran</button></div>
+        <p class="note">Dans les deux écrans, active la ligne « Hop ». Si Android affiche « Paramètre restreint » : ouvre « Infos de l'appli », touche les trois points en haut à droite, puis « Autoriser les paramètres restreints », et recommence.</p>
+        <div class="actions"><button class="btn light" data-act="nativeOpen" data-v="app">Infos de l'appli</button><button class="btn light" data-act="nativeTest">Voir le pop-up</button></div>
+        <div class="logbox">${esc(st.log || 'Journal Android vide')}</div></div>`; })() : `<p class="note">Installer Hop : sur Android, menu de Chrome puis « Installer l'application ». Sur iPhone, bouton Partager de Safari puis « Sur l'écran d'accueil ».</p>`}
       <p class="note">Relais temps réel connectés : ${netUp()} sur ${Net.clients.length}. Version ${VERSION}.</p>
       <div class="logbox">${esc(logs.join('\n') || 'Journal vide')}</div>
       <button class="btn light big" data-act="closeModal" style="margin-top:12px">Fermer</button>`;
     $('#modal').hidden = false; $('#scrim').hidden = false;
   },
+  nativeOpen(v) { try { NATIVE.open(v); } catch (e) { /* rien */ } },
+  nativeTest() { try { NATIVE.testPrompt(); } catch (e) { /* rien */ } A.closeModal(); },
   closeModal() { $('#modal').hidden = true; $('#scrim').hidden = $('#alert').hidden; render(); },
   groupSave() { const c = cleanCode($('#fGroup').value); if (c.length < 4) { toast('Le code doit contenir au moins 4 lettres ou chiffres.'); return; } if (S.d.trip && !S.d.trip.fin) { toast('Termine d\'abord ton trajet en cours.'); return; } store.set(NS + 'group', c); history.replaceState(null, '', location.pathname); location.reload(); }
 };
 async function shareText(text) {
+  if (NATIVE) { try { NATIVE.share(text); return; } catch (e) { /* on tente la suite */ } }
   try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
   try { await navigator.clipboard.writeText(text); toast('Texte copié. Colle-le dans un message.'); } catch (e) { toast(text); }
 }
@@ -866,6 +906,8 @@ document.addEventListener('keydown', e => {
   else if (t.closest && t.closest('.addr')) { const li = t.closest('.addr').querySelector('.sug li[data-act]'); if (li) li.click(); }
 });
 document.addEventListener('focusin', e => { if (e.target.closest && e.target.closest('.addr')) $('#sheet').classList.remove('low'); });
+const refreshNative = () => { if (NATIVE && document.visibilityState === 'visible') { if (!$('#modal').hidden) A.profile(); else if (view() === 'plan') render(); } };
+document.addEventListener('visibilitychange', refreshNative); window.addEventListener('focus', refreshNative);
 $('#scrim').addEventListener('click', () => { if (!$('#modal').hidden && $('#alert').hidden) A.closeModal(); });
 
 /* =====================================================================
@@ -878,7 +920,9 @@ async function init() {
   if (!crypto.subtle) { toast('Cette page doit être ouverte en https pour fonctionner.'); return; }
   try { await netStart(); } catch (e) { log('Temps réel : ' + e.message); }
   const sp = new URLSearchParams(location.search), shared = [sp.get('title'), sp.get('text'), sp.get('url')].filter(Boolean).join('\n');
-  if (shared) { history.replaceState(null, '', location.pathname + location.hash); if (me.name) handleShared(shared); }
+  const role = sp.get('role'), nav = sp.get('nav');
+  if (role || nav) { history.replaceState(null, '', location.pathname + location.hash); fromNav(role || 'drive', shared, !!nav); }
+  else if (shared) { history.replaceState(null, '', location.pathname + location.hash); if (me.name) handleShared(shared); }
   if (S.d.trip && !S.d.trip.fin) { wakeOn(); if (!S.d.trip.sim) gpsStart(); }
   if (view() === 'plan' && S.tab === 'drive') updatePreview();
   fitMap();
