@@ -14,7 +14,7 @@ const CFG = Object.assign({
   alertMs: 30000,  // temps de réponse du conducteur à une demande
   holdMs: 5000     // arrêt simulé à la prise en charge et à la dépose
 }, window.HOP_CFG || {});
-const VERSION = '1.0.1';
+const VERSION = '1.0.2';
 
 const NS = 'hop' + ((new URLSearchParams(location.search).get('profil') || '').replace(/[^a-z0-9]/gi, '').slice(0, 8)) + '.';
 const $ = s => document.querySelector(s);
@@ -45,7 +45,7 @@ const me = Object.assign({ uid: rid(10), name: '', car: '', plate: '', rt: { d: 
 const saveMe = () => store.set(NS + 'me', me);
 const rtOf = role => { const r = me.rt[role]; return { avg: r.n ? r.sum / r.n : 0, n: r.n, cond: r.n && role === 'd' ? r.cond / r.n : 0 }; };
 const cleanCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
-let group = cleanCode((location.hash.match(/g=([A-Za-z0-9]+)/) || [])[1]) || store.get(NS + 'group', '') || rid(6).toUpperCase();
+let group = cleanCode((location.hash.match(/g=([A-Za-z0-9]+)/) || [])[1]) || store.get(NS + 'group', '') || 'HOPTEST';   // groupe commun par défaut : un iPhone installé ne garde pas le code du lien
 store.set(NS + 'group', group);
 const inviteUrl = () => location.origin + location.pathname.replace(/index\.html$/, '') + '#g=' + group;
 
