@@ -14,7 +14,7 @@ const CFG = Object.assign({
   alertMs: 30000,  // temps de réponse du conducteur à une demande
   holdMs: 5000     // arrêt simulé à la prise en charge et à la dépose
 }, window.HOP_CFG || {});
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const NATIVE = window.HopNative || null;   // présent dans l'appli Android : notifications, GPS et détection de Maps/Waze
 
 const NS = 'hop' + ((new URLSearchParams(location.search).get('profil') || '').replace(/[^a-z0-9]/gi, '').slice(0, 8)) + '.';
@@ -28,6 +28,8 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const logs = [];
 function log(msg) { const d = new Date(); logs.unshift(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')} ${msg}`); if (logs.length > 60) logs.pop(); }
+
+function nlog(msg) { log(msg); if (window.HopNative) { try { window.HopNative.log(msg); } catch (e) { /* ancienne version de l'appli Android */ } } }
 
 const fmtMin = s => { const m = Math.max(0, Math.round(s / 60)); return m < 1 ? 'moins d\'1 min' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}`; };
 const fmtKm = m => { const k = m / 1000; return (k < 10 ? k.toFixed(1).replace('.', ',') : Math.round(k)) + ' km'; };
@@ -236,20 +238,50 @@ async function handleShared(text) {
 }
 
 /* Arrivée depuis le pop-up affiché quand Google Maps ou Waze démarre un itinéraire */
-let pendingNav = null;
+let pendingNav = null, navAsk = null, modalKind = '', navTk = 0;
+function navBusy() { const t = S.d.trip; return !!(t && (!t.fin || t.toRate.length)) || S.p.st !== 'plan'; }
 async function fromNav(role, text, nav) {
   if (!me.name) { pendingNav = [role, text, nav]; return; }
-  const t = S.d.trip;
-  if ((t && (!t.fin || t.toRate.length)) || S.p.st !== 'plan') { toast('Tu as déjà un trajet en cours dans Hop.'); return; }
+  if (navBusy()) { toast('Tu as déjà un trajet en cours dans Hop.'); return; }
+  if (role !== 'drive' && role !== 'ride') {        // on pose la question : conducteur ou passager ?
+    navAsk = { text, nav }; modalKind = 'ask';
+    nlog('Choix conducteur ou passager affiché' + (text ? ' pour ' + text : ''));
+    $('#modal').innerHTML = `<div class="signrow" style="margin:0 0 6px"><span class="kraft small">${esc(text ? short(text) : 'Où ?')}</span><p>Itinéraire lancé dans ton appli de navigation</p></div>
+      <h2>Tu publies ce trajet sur Hop ?</h2>
+      <p class="sub">${text ? 'Vers ' + esc(text) + ', depuis ta position.' : 'Depuis ta position. Tu préciseras la destination juste après.'}</p>
+      <button class="btn big" id="askDrive" data-act="askRole" data-v="drive">Je conduis : publier mon trajet</button>
+      <button class="btn big light" data-act="askRole" data-v="ride" style="margin-top:10px">Je suis passager : chercher une voiture</button>
+      <button class="btn light big" data-act="closeModal" style="margin-top:10px">Pas cette fois</button>`;
+    $('#modal').hidden = false; $('#scrim').hidden = false;
+    const b = $('#askDrive'); if (b) b.focus();
+    if (nav) gpsStart();
+    return;
+  }
+  await applyNav(role, text, nav, !!nav);
+}
+async function applyNav(role, text, nav, auto) {
+  const tk = ++navTk;                                // une seule publication automatique à la fois
   S.d.trip = null; S.tab = role === 'ride' ? 'ride' : 'drive';
   const side = S.tab === 'ride' ? S.p : S.d;
-  if (nav) { S.d.mode = 'gps'; side.to = null; }
+  if (nav) { S.d.mode = 'gps'; side.to = null; side.from = null; }
   saveS(); render();
-  if (nav) { const p = await gpsOnce(); if (p) { side.from = { lat: p[0], lng: p[1], label: await reverse(p[0], p[1]) }; saveS(); render(); } }
+  if (nav) { toast('Je récupère ta position…'); const p = await gpsOnce(); if (p) { side.from = { lat: p[0], lng: p[1], label: await reverse(p[0], p[1]) }; saveS(); render(); } }
   if (text) await handleShared(text);
-  else { toast('Indique ta destination : je n\'ai pas pu la lire dans Maps.'); updatePreview(); const i = document.getElementById(S.tab === 'ride' ? 'in_p.to' : 'in_d.to'); if (i) i.focus(); }
+  if (!side.to) {
+    toast(text ? 'Je n\'ai pas trouvé cette destination. Tape-la ici.' : 'Indique ta destination : je n\'ai pas pu la lire dans Maps.');
+    updatePreview(); const i = document.getElementById(S.tab === 'ride' ? 'in_p.to' : 'in_d.to'); if (i) i.focus(); return;
+  }
+  if (!side.from) { toast('Position introuvable. Indique ton départ, puis lance.'); return; }
+  if (!auto) return;
+  if (tk !== navTk) return;
+  if (S.tab === 'ride') { pSearch(); nlog('Recherche lancée vers ' + side.to.label); return; }
+  for (let i = 0; i < 60 && !preview && !previewErr && tk === navTk && !S.d.trip; i++) await sleep(400);
+  if (!preview || tk !== navTk || S.d.trip || S.tab !== 'drive') return;
+  await dStart(); nlog('Trajet publié vers ' + S.d.trip.to.label);
+  toast(`Trajet publié vers ${short(S.d.trip.to.label)}. Bonne route.`);
+  if (NATIVE) setTimeout(() => { try { NATIVE.back(); } catch (e) { /* rien */ } }, 2600);   // on rend l'écran à Maps ou Waze
 }
-window.hopFromNative = (role, text, nav) => { fromNav(role || 'drive', text || '', !!nav); };
+window.hopFromNative = (role, text, nav) => { fromNav(role || 'ask', text || '', !!nav); };
 
 /* =====================================================================
    5. Temps réel : relais MQTT, messages chiffrés avec le code de groupe
@@ -724,7 +756,7 @@ function render() {
       <div class="row col"><span>Ma participation</span>${seg('pFree', [[1, 'Gratuit uniquement'], [0, 'Jusqu\'à 0,10 €/km']], S.p.freeOnly ? 1 : 0)}</div>
       <button class="btn big" data-act="pSearch" ${S.p.from && S.p.to ? '' : 'disabled'} style="margin-top:6px">Lever le pouce</button>`;
     h += `<button class="btn light big" data-act="invite" style="margin-top:10px">Inviter un ami à tester</button>`;
-    if (NATIVE && !nativeStatus().listener) h = `<div class="statusline yel" style="margin-bottom:12px"><div><b>Active la détection de Maps et Waze</b>Hop te proposera tout seul de publier ton trajet dès que tu lances un itinéraire.<br><button class="btn" data-act="profile" style="margin-top:8px">Régler maintenant</button></div></div>` + h;
+    if (NATIVE && !nativeStatus().reader) h = `<div class="statusline yel" style="margin-bottom:12px"><div><b>Dernier réglage : la détection de Maps</b>Sans lui, Hop ne peut pas s'ouvrir tout seul quand tu touches « Démarrer » dans Google Maps.<br><button class="btn" data-act="profile" style="margin-top:8px">Régler maintenant</button></div></div>` + h;
   } else if (v === 'd-drive') {
     const t = S.d.trip, r = t.ride; let st;
     if (!r) st = t.open ? `<div class="statusline"><i class="pulse"></i><div><b>${t.seats} ${t.seats > 1 ? 'sièges ouverts' : 'siège ouvert'}</b>Les autostoppeurs sur ta route te voient passer. Garde Hop à l'écran : l'alerte arrive ici.</div></div>`
@@ -838,7 +870,7 @@ function pickPlace(f, pl) { places.set(f, pl); saveS(); render(); if (f.startsWi
 function readForm(form) { const f = forms[form]; if (!f.note) { const e = $('#rErr'); if (e) e.textContent = 'Choisis au moins la note globale.'; return null; } return Object.assign({}, f); }
 const A = {
   welcome() { const n = $('#fName').value.trim(); if (n.length < 2) { $('#wErr').textContent = 'Indique ton prénom pour que les autres te reconnaissent.'; return; } me.name = n; saveMe(); gpsStart(); render(); if (pendingNav) { const a = pendingNav; pendingNav = null; fromNav(a[0], a[1], a[2]); } },
-  tab(v) { S.tab = v; saveS(); render(); if (v === 'drive') updatePreview(); fitMap(); },
+  tab(v) { navTk++; S.tab = v; saveS(); render(); if (v === 'drive') updatePreview(); fitMap(); },
   grip() { $('#sheet').classList.toggle('low'); },
   recenter() { fitMap(); },
   async here(f) { toast('Recherche de ta position…'); const p = await gpsOnce(); if (!p) { toast('Position indisponible. Autorise la localisation pour Hop, ou tape l\'adresse.'); return; } pickPlace(f, { lat: p[0], lng: p[1], label: await reverse(p[0], p[1]) }); $('#toast').hidden = true; },
@@ -847,7 +879,7 @@ const A = {
   dRate(v) { S.d.rate = +v; saveS(); render(); },
   dDet(v) { S.d.maxDet = +v; saveS(); render(); },
   dMode(v) { S.d.mode = v; saveS(); render(); },
-  dStart() { dStart(); },
+  dStart() { navTk++; dStart(); },
   dOpen() { const t = S.d.trip; t.open = !t.open; dBeat(); saveS(); render(); },
   dAccept() { dAccept(); }, dDecline() { dDecline('declined'); },
   dOnboard() { dOnboard(); }, dDrop() { dDrop(); }, dCancelRide() { dCancelRide(); }, dFinish() { dFinish(); },
@@ -863,18 +895,24 @@ const A = {
   star(v, ds) { forms[ds.form][ds.crit] = +v; syncStars(ds.form); },
   invite() { shareText(`Teste Hop avec moi, l'autostop instantané. Ouvre ce lien puis choisis « Installer » ou « Sur l'écran d'accueil » : ${inviteUrl()}`); },
   profile() {
+    modalKind = 'profile';
     const d = rtOf('d'), p = rtOf('p');
     $('#modal').innerHTML = `<h2 style="margin-top:0">Mon profil</h2>
       <label class="field"><span>Prénom</span><input data-me="name" type="text" maxlength="24" value="${esc(me.name)}"></label>
       <div class="facts"><div><b>${d.n ? '★ ' + fmtNote(d.avg) : 'Nouveau'}</b><span>${d.n} avis comme conducteur</span></div><div><b>${p.n ? '★ ' + fmtNote(p.avg) : 'Nouveau'}</b><span>${p.n} avis comme passager</span></div></div>
       <label class="field"><span>Code de groupe (les personnes avec le même code se voient)</span><input id="fGroup" type="text" maxlength="12" autocapitalize="characters" value="${esc(group)}"></label>
       <div class="actions"><button class="btn light" data-act="groupSave">Changer de groupe</button><button class="btn" data-act="invite">Inviter un ami</button></div>
-      ${NATIVE ? (() => { const st = nativeStatus(), ok = v => v ? '<span class="badge">Activé</span>' : '<span class="badge grey">Désactivé</span>'; return `<div class="box"><p style="font-weight:800;margin-bottom:8px">Détection de Google Maps et Waze</p>
-        <div class="row"><span>Me proposer Hop quand je lance un itinéraire</span>${ok(st.listener)}</div>
-        <div class="row"><span>Lire la destination à l'écran de Google Maps (expérimental)</span>${ok(st.reader)}</div>
-        <div class="actions"><button class="btn${st.listener ? ' light' : ''}" data-act="nativeOpen" data-v="listener">Accès aux notifications</button><button class="btn${st.reader ? ' light' : ''}" data-act="nativeOpen" data-v="reader">Lecture de l'écran</button></div>
-        <p class="note">Dans les deux écrans, active la ligne « Hop ». Si Android affiche « Paramètre restreint » : ouvre « Infos de l'appli », touche les trois points en haut à droite, puis « Autoriser les paramètres restreints », et recommence.</p>
-        <div class="actions"><button class="btn light" data-act="nativeOpen" data-v="app">Infos de l'appli</button><button class="btn light" data-act="nativeTest">Voir le pop-up</button></div>
+      ${NATIVE ? (() => { const st = nativeStatus(), ok = v => v ? '<span class="badge">Activé</span>' : '<span class="badge grey">À faire</span>'; return `<div class="box"><p style="font-weight:800;margin-bottom:10px">Détection de Google Maps et Waze</p>
+        <div class="row"><span><b>1. Débloquer Hop dans Android</b></span>${st.restricted === false || st.reader || st.listener ? '<span class="badge">Fait</span>' : '<span class="badge grey">À faire</span>'}</div>
+        <p class="note">Touche le bouton, puis les trois points en haut à droite de l'écran qui s'ouvre, puis « Autoriser les paramètres restreints ». Si les trois points n'apparaissent pas, fais d'abord l'étape 2 : Android affichera un refus, puis reviens ici.</p>
+        <button class="btn light big" data-act="nativeOpen" data-v="app" style="margin-bottom:14px">Ouvrir les infos de l'appli Hop</button>
+        <div class="row"><span><b>2. Lecture de l'écran de Maps</b> (indispensable)</span>${ok(st.reader)}</div>
+        <p class="note">Dans « Applications téléchargées », touche « Hop », active l'interrupteur, puis « Autoriser ». C'est ce qui lit ta destination et ouvre Hop quand tu touches « Démarrer ».</p>
+        <button class="btn${st.reader ? ' light' : ''} big" data-act="nativeOpen" data-v="reader" style="margin-bottom:14px">Ouvrir la lecture de l'écran</button>
+        <div class="row"><span><b>3. Accès aux notifications</b> (conseillé, utile pour Waze)</span>${ok(st.listener)}</div>
+        <button class="btn light big" data-act="nativeOpen" data-v="listener" style="margin-bottom:14px">Ouvrir l'accès aux notifications</button>
+        <div class="actions"><button class="btn light" data-act="nativeTest">Voir le pop-up</button><button class="btn light" data-act="nativeShareLog">Envoyer le journal</button></div>
+        <p class="note">Version Android ${esc(st.version || '?')}.</p>
         <div class="logbox">${esc(st.log || 'Journal Android vide')}</div></div>`; })() : `<p class="note">Installer Hop : sur Android, menu de Chrome puis « Installer l'application ». Sur iPhone, bouton Partager de Safari puis « Sur l'écran d'accueil ».</p>`}
       <p class="note">Relais temps réel connectés : ${netUp()} sur ${Net.clients.length}. Version ${VERSION}.</p>
       <div class="logbox">${esc(logs.join('\n') || 'Journal vide')}</div>
@@ -882,8 +920,10 @@ const A = {
     $('#modal').hidden = false; $('#scrim').hidden = false;
   },
   nativeOpen(v) { try { NATIVE.open(v); } catch (e) { /* rien */ } },
+  nativeShareLog() { const st = nativeStatus(); try { NATIVE.share('Journal Hop Android ' + (st.version || '') + '\n' + (st.log || 'vide')); } catch (e) { /* rien */ } },
+  askRole(v) { const a = navAsk; navAsk = null; modalKind = ''; $('#modal').hidden = true; $('#scrim').hidden = $('#alert').hidden; if (a) applyNav(v, a.text, a.nav, true); },
   nativeTest() { try { NATIVE.testPrompt(); } catch (e) { /* rien */ } A.closeModal(); },
-  closeModal() { $('#modal').hidden = true; $('#scrim').hidden = $('#alert').hidden; render(); },
+  closeModal() { modalKind = ''; navAsk = null; $('#modal').hidden = true; $('#scrim').hidden = $('#alert').hidden; render(); },
   groupSave() { const c = cleanCode($('#fGroup').value); if (c.length < 4) { toast('Le code doit contenir au moins 4 lettres ou chiffres.'); return; } if (S.d.trip && !S.d.trip.fin) { toast('Termine d\'abord ton trajet en cours.'); return; } store.set(NS + 'group', c); history.replaceState(null, '', location.pathname); location.reload(); }
 };
 async function shareText(text) {
@@ -906,9 +946,9 @@ document.addEventListener('keydown', e => {
   else if (t.closest && t.closest('.addr')) { const li = t.closest('.addr').querySelector('.sug li[data-act]'); if (li) li.click(); }
 });
 document.addEventListener('focusin', e => { if (e.target.closest && e.target.closest('.addr')) $('#sheet').classList.remove('low'); });
-const refreshNative = () => { if (NATIVE && document.visibilityState === 'visible') { if (!$('#modal').hidden) A.profile(); else if (view() === 'plan') render(); } };
+const refreshNative = () => { if (NATIVE && document.visibilityState === 'visible') { if (!$('#modal').hidden) { if (modalKind === 'profile') A.profile(); } else if (view() === 'plan') render(); } };
 document.addEventListener('visibilitychange', refreshNative); window.addEventListener('focus', refreshNative);
-$('#scrim').addEventListener('click', () => { if (!$('#modal').hidden && $('#alert').hidden) A.closeModal(); });
+$('#scrim').addEventListener('click', () => { if (!$('#modal').hidden && $('#alert').hidden && modalKind !== 'ask') A.closeModal(); });
 
 /* =====================================================================
    12. Démarrage
@@ -921,7 +961,7 @@ async function init() {
   try { await netStart(); } catch (e) { log('Temps réel : ' + e.message); }
   const sp = new URLSearchParams(location.search), shared = [sp.get('title'), sp.get('text'), sp.get('url')].filter(Boolean).join('\n');
   const role = sp.get('role'), nav = sp.get('nav');
-  if (role || nav) { history.replaceState(null, '', location.pathname + location.hash); fromNav(role || 'drive', shared, !!nav); }
+  if (role || nav) { history.replaceState(null, '', location.pathname + location.hash); fromNav(role || 'ask', shared, !!nav); }
   else if (shared) { history.replaceState(null, '', location.pathname + location.hash); if (me.name) handleShared(shared); }
   if (S.d.trip && !S.d.trip.fin) { wakeOn(); if (!S.d.trip.sim) gpsStart(); }
   if (view() === 'plan' && S.tab === 'drive') updatePreview();
