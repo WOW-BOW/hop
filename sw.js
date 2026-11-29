@@ -1,5 +1,5 @@
 /* Hop : service worker. Réseau d'abord, cache en secours pour les fichiers de l'appli. */
-const VERSION = 'hop-v3';
+const VERSION = 'hop-v4';
 const SHELL = ['./', 'index.html', 'app.js', 'styles.css', 'manifest.webmanifest',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/mqtt.min.js',
   'icons/icon-192.png', 'icons/icon-512.png'];
@@ -14,10 +14,10 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
   e.respondWith(
-    fetch(req).then(res => {
-      if (res.ok) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(req, copy)); }
+    fetch(req.url, { cache: 'no-cache' }).then(res => {   // toujours revalider : une mise à jour arrive tout de suite
+      if (res.ok) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(req.url, copy)); }
       return res;
-    }).catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match('index.html')))
+    }).catch(() => caches.match(req.url, { ignoreSearch: true }).then(r => r || caches.match('index.html')))
   );
 });
 self.addEventListener('notificationclick', e => {
