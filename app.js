@@ -14,7 +14,7 @@ const CFG = Object.assign({
   alertMs: 30000,  // temps de réponse du conducteur à une demande
   holdMs: 5000     // arrêt simulé à la prise en charge et à la dépose
 }, window.HOP_CFG || {});
-const VERSION = '1.0.0';
+const VERSION = '1.0.1';
 
 const NS = 'hop' + ((new URLSearchParams(location.search).get('profil') || '').replace(/[^a-z0-9]/gi, '').slice(0, 8)) + '.';
 const $ = s => document.querySelector(s);
@@ -36,7 +36,7 @@ const fmtNote = v => v.toFixed(1).replace('.', ',');
 const short = label => String(label || '').split(',')[0];
 const rtText = r => r && r.n ? `<span class="star">★</span> ${fmtNote(r.avg)}` : '';
 const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
-const town = label => { const parts = String(label || '').split(','); return parts[parts.length - 1].replace(/^\s*\d{4,5}\s*/, '').trim() || parts[0]; };
+const town = pl => { if (pl && pl.city) return pl.city; const parts = String(pl && pl.label || '').split(','); return parts[parts.length - 1].replace(/^\s*\d{4,5}\s*/, '').trim() || parts[0]; };
 
 /* =====================================================================
    2. Profil, groupe de test, état de l'appli
@@ -144,9 +144,9 @@ async function getJson(url, ms = 12000, signal) {
 }
 function plabel(p) {
   const road = [p.street || (p.type === 'street' ? p.name : ''), p.housenumber].filter(Boolean).join(' ');
-  const place = p.name && p.name !== p.street && p.type !== 'street' ? p.name : '';
   const cityName = p.city || p.town || p.village || '';
-  const city = cityName && cityName !== place ? [p.postcode, cityName].filter(Boolean).join(' ') : '';
+  const place = p.name && p.name !== p.street && p.type !== 'street' && p.name !== cityName ? p.name : '';
+  const city = cityName ? [p.postcode, cityName].filter(Boolean).join(' ') : '';
   const parts = []; [place, road, city].forEach(x => { if (x && !parts.includes(x)) parts.push(x); });
   if (parts.length === 1 && p.country && p.country !== 'Belgique' && p.country !== 'België / Belgique / Belgien') parts.push(p.country);
   return parts.join(', ') || p.country || 'Lieu sans nom';
@@ -156,7 +156,7 @@ async function geocode(q, signal) {
   const c = biasCenter();
   const j = await getJson(`${CFG.photon}/api/?q=${encodeURIComponent(q)}&limit=6&lang=fr&lat=${c[0].toFixed(4)}&lon=${c[1].toFixed(4)}`, 9000, signal);
   const seen = new Set();
-  return (j.features || []).map(f => ({ lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], label: plabel(f.properties) })).filter(x => !seen.has(x.label) && seen.add(x.label));
+  return (j.features || []).map(f => ({ lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], label: plabel(f.properties), city: f.properties.city || f.properties.town || f.properties.village || f.properties.name || '' })).filter(x => !seen.has(x.label) && seen.add(x.label));
 }
 async function reverse(lat, lng) {
   try { const j = await getJson(`${CFG.photon}/reverse?lat=${lat.toFixed(6)}&lon=${lng.toFixed(6)}&lang=fr`, 8000); const f = j.features && j.features[0]; if (f) return plabel(f.properties); } catch (e) { /* on garde les coordonnées */ }
@@ -442,7 +442,7 @@ function dOnRequest(q) {
   const t = S.d.trip;
   if (!t || t.fin || !t.open || t.ride || t.req || t.seats < 1) { send(q.from, { type: 'ride', id: q.id, st: 'declined' }); return; }
   t.req = q; log(`Demande de ${q.pax.name}`);
-  $('#alert').innerHTML = `<div class="signrow" style="margin:0"><span class="kraft small">${esc(town(q.D.label))}</span><p>Un pouce levé sur ta route</p></div>
+  $('#alert').innerHTML = `<div class="signrow" style="margin:0"><span class="kraft small">${esc(town(q.D))}</span><p>Un pouce levé sur ta route</p></div>
     <h2>${esc(q.pax.name)} voudrait monter</h2>
     <p class="sub">Prise en charge : ${esc(q.O.label)}, dans ${fmtMin(q.eta)}.<br>${q.full ? `Dépose : ${esc(q.Q.label)}.` : `Dépose sur ta route, près de ${esc(q.Q.label)}.`}</p>
     <div class="who"><div class="avatar pax">${esc(q.pax.name[0] || '?')}</div><div class="nm">${esc(q.pax.name)} ${rtText(q.pax.rt)}<small>${q.pax.rt && q.pax.rt.n ? plural(q.pax.rt.n, 'trajet', 'trajets') + ' comme passager' : 'Premier trajet sur Hop'}</small></div></div>
@@ -706,7 +706,7 @@ function render() {
     const gm = `https://www.google.com/maps/dir/?api=1&destination=${t.to.lat},${t.to.lng}${stops.length ? '&waypoints=' + encodeURIComponent(stops.map(x => x.lat + ',' + x.lng).join('|')) : ''}&travelmode=driving&dir_action=navigate`;
     const wz = `https://waze.com/ul?ll=${next.lat}%2C${next.lng}&navigate=yes`;
     h = `${t.sim && t.k > 1 ? `<span class="simtag">Position simulée, vitesse ×${t.k}</span>` : ''}
-      <div class="roadsign"><span class="dest">${esc(town(t.to.label))}</span><span class="eta"><b data-live="d-eta"></b><span data-live="d-rem"></span></span></div>
+      <div class="roadsign"><span class="dest">${esc(town(t.to))}</span><span class="eta"><b data-live="d-eta"></b><span data-live="d-rem"></span></span></div>
       ${st}
       <p class="note" style="margin-bottom:6px">Guidage ${r ? 'avec les arrêts' : 'vers ta destination'} :</p>
       <div class="actions"><a class="btn light" href="${gm}" target="_blank" rel="noopener">Google Maps</a><a class="btn light" href="${wz}" target="_blank" rel="noopener">Waze</a></div>
@@ -724,7 +724,7 @@ function render() {
       <div><b>${(t.kmShared * 0.12).toFixed(1).replace('.', ',')} kg</b><span>de CO₂ évités (estimation)</span></div><div><b>${rt.n ? '★ ' + fmtNote(rt.avg) : 'Nouveau'}</b><span>${rt.n} avis comme conducteur</span></div></div>
       <button class="btn big" data-act="dNew">Préparer un nouveau trajet</button>`;
   } else if (v === 'p-results') {
-    h = `<div class="signrow"><span class="kraft">${esc(town(S.p.to.label))}</span><p>${esc(short(S.p.to.label))}<br>depuis ${esc(short(S.p.from.label))}<br><button class="btn light" data-act="pBack" style="padding:6px 10px 4px;margin-top:6px;font-size:14px">Modifier</button></p></div>
+    h = `<div class="signrow"><span class="kraft">${esc(town(S.p.to))}</span><p>${esc(short(S.p.to.label))}<br>depuis ${esc(short(S.p.from.label))}<br><button class="btn light" data-act="pBack" style="padding:6px 10px 4px;margin-top:6px;font-size:14px">Modifier</button></p></div>
       <div id="offers"></div>
       <div class="empty" id="noOffer"><b>Aucune voiture Hop ne passe par ici pour l'instant.</b><br>Garde le pouce levé : la liste se met à jour toute seule dès qu'un conducteur approche.</div>`;
   } else if (v.startsWith('p-')) {
